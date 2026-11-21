@@ -15,6 +15,7 @@
        so they live only in the generated chezmoi.toml, never here (this repo
        is public). An empty list is safe: a scrub destination refuses all. */ -}}
 {{- $outboxScrub := dig "sandyOutboxScrub" (list) . -}}
+{{- $desktopReserve := dig "sandyDesktopReserveMib" 0 . -}}
 # Managed by chezmoi -- edit via `chezmoi edit ~/.config/sandy/config.toml`.
 repos_root = {{ $reposRoot | quote }}
 {{ if $workspace }}default_workspace = {{ $workspace | quote }}
@@ -63,3 +64,11 @@ scrub = true                      # private repo: refused while a scrub word is 
 [outbox.destinations.notes]
 kind = "directory"                # <id>-<slug>.md, 0600
 path = "~/notes/outbox"
+{{- if $desktopReserve }}
+
+# All sandy sessions share one memory budget: this machine's RAM less what is
+# kept here for the desktop (sandy-l0tb). On yoga the desktop alone took about
+# 7 GB the night the sessions OOM-killed it (2026-11-21).
+[budget]
+desktop_reserve_mib = {{ $desktopReserve }}
+{{- end }}
