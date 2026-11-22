@@ -72,3 +72,12 @@ path = "~/notes/outbox"
 [budget]
 desktop_reserve_mib = {{ $desktopReserve }}
 {{- end }}
+{{- if and (lookPath "uwsm") (lookPath "ghostty") }}
+
+# How this machine opens a window running a command: `sandy worker start`
+# gives each worker its own ghostty window titled `sandy W/T` (which `sandy
+# tui` focuses under Hyprland) instead of starting it detached (sandy-dhqt).
+# `uwsm app` makes the window its own systemd unit, like every other app here.
+[terminal]
+command = ["uwsm", "app", "--", "ghostty", "--title={title}", "-e"]
+{{- end }}
