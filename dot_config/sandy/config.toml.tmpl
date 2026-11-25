@@ -16,6 +16,8 @@
        is public). An empty list is safe: a scrub destination refuses all. */ -}}
 {{- $outboxScrub := dig "sandyOutboxScrub" (list) . -}}
 {{- $desktopReserve := dig "sandyDesktopReserveMib" 0 . -}}
+{{- /* Opt-in per machine: an older sandy refuses `[terminal]`. */ -}}
+{{- $terminal := dig "sandyTerminal" false . -}}
 # Managed by chezmoi -- edit via `chezmoi edit ~/.config/sandy/config.toml`.
 repos_root = {{ $reposRoot | quote }}
 {{ if $workspace }}default_workspace = {{ $workspace | quote }}
@@ -72,7 +74,7 @@ path = "~/notes/outbox"
 [budget]
 desktop_reserve_mib = {{ $desktopReserve }}
 {{- end }}
-{{- if and (lookPath "uwsm") (lookPath "ghostty") }}
+{{- if and $terminal (lookPath "uwsm") (lookPath "ghostty") }}
 
 # How this machine opens a window running a command: `sandy worker start`
 # gives each worker its own ghostty window titled `sandy W/T` (which `sandy

@@ -43,6 +43,11 @@
      prompted: 0 means sandy's own default (4096). Set it in this machine's
      chezmoi.toml; yoga has 7168, measured after an OOM on 2026-11-21. */ -}}
 {{- $sandyDesktopReserveMib := dig "sandyDesktopReserveMib" 0 . -}}
+{{/* Whether sandy's config gets a `[terminal]` command (needs sandy with
+     sandy-dhqt; an older sandy refuses the key and every command fails).
+     Never prompted, off by default: set it in this machine's chezmoi.toml
+     once its sandy is new enough. yoga: true. */ -}}
+{{- $sandyTerminal := dig "sandyTerminal" false . -}}
 
 [data]
 name = {{ $name | quote }}
@@ -59,3 +64,4 @@ reposRoot = {{ $reposRoot | quote }}
 sandyWorkspace = {{ $sandyWorkspace | quote }}
 sandyOutboxScrub = [{{ range $i, $w := $sandyOutboxScrub }}{{ if $i }}, {{ end }}{{ $w | quote }}{{ end }}]
 sandyDesktopReserveMib = {{ $sandyDesktopReserveMib }}
+sandyTerminal = {{ $sandyTerminal }}
