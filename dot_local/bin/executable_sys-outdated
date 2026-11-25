@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""What on this machine is behind, and what is open: one read-only report.
+
+Software arrives through channels (firmware, dnf, Flatpak, mise, uv, containers, …) and each has
+its own way to say what is outdated. This asks them all. It changes nothing; `sys-update` does.
+
+Usage:
+  sys-outdated              the whole report
+  sys-outdated --pending    only the sections that need attention; exit 1 if there are any
+  sys-outdated --json       machine-readable
+
+A channel whose tool is missing is reported as `skipped`, never as up to date. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+OK, PENDING, WARN, SKIPPED = "ok", "pending", "warn", "skipped"
+MARK = {OK: "✓", PENDING: "●", WARN: "⚠", SKIPPED: "–"}
+IMAGE_AGE_DAYS = 30
+
+
+@dataclass
+class Section:
+    name: str
+    status: str
+    summary: str
+    details: list[str] = field(default_factory=list)
+    fix: str = ""
+
+
+def run(*argv: str, timeout: int = 120, cwd: str | None = None) -> subprocess.CompletedProcess | None:
+    """The finished process, or None when the tool is missing or hangs."""
+    if shutil.which(argv[0]) is None:
+        return None
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def skipped(name: str, tool: str) -> Section:
+    return Section(name, SKIPPED, f"{tool} not available or timed out")
+
+
+# ── parsing, kept pure so the tests can feed it captured output ────────────────────────────────
+
+
+def dnf_pending(stdout: str) -> list[str]:
+    """Package names from `dnf check-update`: `name.arch  version  repo` rows, nothing else."""
+    names = []
+    for line in stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and "." in parts[0] and not line.startswith(" "):
+            names.append(parts[0])
+    return names
+
+
+def newest_kernel(rpm_last: str) -> str:
+    """`kernel-core-7.3.4-100.fc43.x86_64  <date>` → `7.3.4-100.fc43.x86_64`."""
+    first = rpm_last.strip().splitlines()[0].split()[0] if rpm_last.strip() else ""
+    return first.removeprefix("kernel-core-")
+
+
+def open_port_ranges(firewall_list_all: str) -> list[str]:
+    """Port *ranges* a firewalld zone opens (`1025-65535/tcp`); single ports are deliberate."""
+    match = re.search(r"^\s*ports:\s*(.*)$", firewall_list_all, re.M)
+    return [p for p in (match.group(1).split() if match else []) if "-" in p.split("/")[0]]
+
+
+def non_loopback(ss_tln: str) -> list[str]:
+    """Listening addresses other machines can reach, from `ss -tlnH`."""
+    found = set()
+    for line in ss_tln.splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        local = parts[3]
+        if local.startswith(("127.", "[::1]")):
+            continue
+        found.add(local)
+    return sorted(found)
+
+
+def fwupd_devices(stdout: str) -> list[str]:
+    """`name current → new` per device with a release waiting, from `fwupdmgr get-updates --json`.
+
+    The plain-text output also bullets the devices that have *no* update, so it cannot be parsed
+    by its bullets: read that way, a machine with one update reported nine.
+    """
+    try:
+        devices = json.loads(stdout).get("Devices", [])
+    except (json.JSONDecodeError, AttributeError):
+        return []
+    return [
+        f"{device.get('Name', '?')} {device.get('Version', '?')} → {device['Releases'][0].get('Version', '?')}"
+        for device in devices
+        if device.get("Releases")
+    ]
+
+
+def image_ages(podman_images_json: str, now: float) -> tuple[int, int]:
+    """(images, images built more than IMAGE_AGE_DAYS ago), each image id once.
+
+    From `podman images --format json`: its `Created` is seconds since the epoch. The template
+    `{{.Created}}` prints "3 hours ago" instead, which is not a number to compare.
+    """
+    try:
+        created = {image["Id"]: image["Created"] for image in json.loads(podman_images_json)}
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return 0, 0
+    cutoff = now - IMAGE_AGE_DAYS * 86400
+    return len(created), sum(1 for built in created.values() if built < cutoff)
+
+
+def mise_prunable(stdout: str) -> list[str]:
+    """`tool@version` entries `mise prune --dry-run` would uninstall."""
+    return sorted(set(re.findall(r"^mise (\S+@\S+) \[dryrun\]\s+uninstall", stdout, re.M)))
+
+
+# ── the channels ───────────────────────────────────────────────────────────────────────────────
+
+
+def kernel() -> Section:
+    rpm = run("rpm", "-q", "kernel-core", "--last")
+    if rpm is None or rpm.returncode:
+        return skipped("kernel", "rpm")
+    newest, running = newest_kernel(rpm.stdout), os.uname().release
+    if newest and newest != running:
+        return Section("kernel", PENDING, f"running {running}, installed {newest}", fix="reboot")
+    return Section("kernel", OK, f"running the newest installed ({running})")
+
+
+def dnf() -> Section:
+    result = run("dnf", "-q", "check-update", timeout=300)
+    if result is None:
+        return skipped("dnf", "dnf")
+    names = dnf_pending(result.stdout)
+    if names:
+        return Section("dnf", PENDING, f"{len(names)} package(s)", names[:15], "sudo dnf upgrade")
+    return Section("dnf", OK, "nothing pending")
+
+
+def flatpak() -> Section:
+    result = run("flatpak", "remote-ls", "--updates", "--columns=application")
+    if result is None:
+        return skipped("flatpak", "flatpak")
+    apps = [line for line in result.stdout.split() if line]
+    if apps:
+        return Section("flatpak", PENDING, f"{len(apps)} ref(s)", apps[:15], "flatpak update")
+    return Section("flatpak", OK, "nothing pending")
+
+
+def firmware() -> Section:
+    result = run("fwupdmgr", "get-updates", "--json", timeout=180)
+    if result is None:
+        return skipped("firmware", "fwupdmgr")
+    devices = fwupd_devices(result.stdout)
+    if devices:
+        return Section("firmware", PENDING, f"{len(devices)} device(s)", devices,
+                       "fwupdmgr refresh && fwupdmgr update")
+    return Section("firmware", OK, "nothing pending")
+
+
+def mise_global() -> Section:
+    result = run("mise", "outdated", cwd=str(Path.home()))
+    if result is None:
+        return skipped("mise (global)", "mise")
+    rows = [line for line in result.stdout.splitlines() if line.strip() and not line.lower().startswith("tool")]
+    if rows:
+        return Section("mise (global)", PENDING, f"{len(rows)} tool(s)", rows, "cd ~ && mise upgrade")
+    return Section("mise (global)", OK, "nothing pending")
+
+
+def mise_stale() -> Section:
+    result = run("mise", "prune", "--dry-run", cwd=str(Path.home()))
+    if result is None:
+        return skipped("mise (unused versions)", "mise")
+    versions = mise_prunable(result.stdout + result.stderr)
+    if versions:
+        return Section("mise (unused versions)", PENDING, f"{len(versions)} version(s) no config asks for",
+                       versions[:20], "mise prune")
+    return Section("mise (unused versions)", OK, "every installed version is asked for by a config")
+
+
+def uv_tools() -> Section:
+    result = run("uv", "tool", "list", "--outdated")
+    if result is None or result.returncode:
+        return skipped("uv tools", "uv tool list --outdated")
+    tools = [line for line in result.stdout.splitlines() if line and not line.startswith("-")]
+    if tools:
+        return Section("uv tools", PENDING, f"{len(tools)} tool(s)", tools, "uv tool upgrade --all")
+    return Section("uv tools", OK, "nothing pending")
+
+
+def images() -> Section:
+    result = run("podman", "images", "--format", "json", timeout=60)
+    if result is None or result.returncode:
+        return skipped("container images", "podman")
+    total, old = image_ages(result.stdout, time.time())
+    summary = f"{total} image(s), {old} built more than {IMAGE_AGE_DAYS} days ago"
+    if old:
+        return Section("container images", PENDING, summary,
+                       fix=f"podman image prune -a --filter until={IMAGE_AGE_DAYS * 24}h")
+    return Section("container images", OK, summary)
+
+
+def hand_installed() -> Section:
+    """Binaries in ~/.local/bin that no package manager will ever update."""
+    folder = Path.home() / ".local" / "bin"
+    stale = []
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            with path.open("rb") as handle:
+                if handle.read(4) != b"\x7fELF":
+                    continue
+        except OSError:
+            continue
+        days = int((time.time() - path.stat().st_mtime) / 86400)
+        stale.append(f"{path.name} ({days} days old)")
+    if stale:
+        return Section("hand-installed binaries", WARN, f"{len(stale)} in ~/.local/bin with no updater", stale,
+                       "move them into mise, or update each by hand")
+    return Section("hand-installed binaries", OK, "none")
+
+
+def posture() -> Section:
+    findings = []
+    enforce = run("getenforce")
+    if enforce and enforce.stdout.strip() != "Enforcing":
+        findings.append(f"SELinux is {enforce.stdout.strip()}")
+    zone = run("firewall-cmd", "--list-all")
+    if zone is None or zone.returncode:
+        findings.append("firewalld is not running or not readable")
+    elif ranges := open_port_ranges(zone.stdout):
+        findings.append(f"firewall zone opens port ranges: {' '.join(ranges)}")
+    sshd = run("systemctl", "is-active", "sshd")
+    if sshd and sshd.stdout.strip() == "active":
+        findings.append("sshd is running")
+    boot = run("mokutil", "--sb-state")
+    if boot and "disabled" in boot.stdout:
+        findings.append("Secure Boot is disabled")
+    listening = run("ss", "-tlnH")
+    if listening and (reachable := non_loopback(listening.stdout)):
+        findings.append("listening beyond loopback: " + " ".join(reachable))
+    if findings:
+        return Section("posture", WARN, f"{len(findings)} thing(s) to know", findings)
+    return Section("posture", OK, "SELinux enforcing, no open ranges, nothing listening beyond loopback")
+
+
+CHANNELS = (kernel, dnf, flatpak, firmware, mise_global, mise_stale, uv_tools, images, hand_installed, posture)
+
+
+def render(sections: list[Section]) -> str:
+    lines = []
+    for section in sections:
+        lines.append(f"{MARK[section.status]} {section.name}: {section.summary}")
+        lines += [f"    {detail}" for detail in section.details]
+        if section.fix:
+            lines.append(f"    → {section.fix}")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--pending", action="store_true", help="only what needs attention; exit 1 if any")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    args = parser.parse_args(argv)
+
+    sections = [channel() for channel in CHANNELS]
+    attention = [s for s in sections if s.status in (PENDING, WARN)]
+    shown = attention if args.pending else sections
+    if args.json:
+        print(json.dumps([asdict(s) for s in shown], indent=2, ensure_ascii=False))
+    elif shown:
+        print(render(shown))
+    return 1 if args.pending and attention else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Update every channel that has an update command, in the order the layers depend on each other,
+# then report what is still behind. Stops at the first step that fails.
+#
+# Usage:
+#   sys-update                 all steps: dnf flatpak mise uv
+#   sys-update flatpak mise    only the named steps, in the given order
+#   sys-update --firmware      also firmware (plugged in; expect a reboot), after the rest
+#
+# Interactive on purpose: dnf asks before it installs and sudo asks for the password. Nothing here
+# removes anything; pruning (`mise prune`, `podman image prune`) stays a deliberate step.
+set -euo pipefail
+
+steps=()
+firmware=0
+for arg in "$@"; do
+  case "$arg" in
+    --firmware) firmware=1 ;;
+    dnf | flatpak | mise | uv) steps+=("$arg") ;;
+    -h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "sys-update: unknown step '$arg' (dnf flatpak mise uv --firmware)" >&2; exit 2 ;;
+  esac
+done
+[ ${#steps[@]} -gt 0 ] || steps=(dnf flatpak mise uv)
+
+have() { command -v "$1" > /dev/null; }
+say() { printf '\n== %s\n' "$1"; }
+
+for step in "${steps[@]}"; do
+  case "$step" in
+    dnf)
+      say "dnf upgrade"
+      sudo dnf upgrade
+      ;;
+    flatpak)
+      have flatpak || { echo "flatpak: not installed, skipped"; continue; }
+      say "flatpak update"
+      flatpak update -y
+      ;;
+    mise)
+      have mise || { echo "mise: not installed, skipped"; continue; }
+      say "mise upgrade (global tools)"
+      # From $HOME, so a project's mise.toml in the current directory does not decide what moves.
+      (cd "$HOME" && mise upgrade)
+      ;;
+    uv)
+      have uv || { echo "uv: not installed, skipped"; continue; }
+      say "uv tool upgrade"
+      uv tool upgrade --all
+      ;;
+  esac
+done
+
+if [ "$firmware" = 1 ]; then
+  say "firmware"
+  fwupdmgr refresh --force
+  fwupdmgr update
+fi
+
+say "still behind"
+sys-outdated --pending || true

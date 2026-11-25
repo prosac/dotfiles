@@ -14,7 +14,7 @@ GOBIN = "{{env.HOME}}/.local/go/bin"
 [tasks."ch:test"]
 description = "Run the tests for the scripts in the chezmoi source (handover, …)"
 dir = "{{env.HOME}}/.local/share/chezmoi"
-run = "python3 tests/test_handover.py"
+run = "python3 -m unittest discover -s tests -p 'test_*.py'"
 
 [tasks."ch:status"]
 description = "Show chezmoi drift (source vs target)"
@@ -780,3 +780,14 @@ nsc = "2.15.0"
 pnpm = "12.15.0"
 starship = "1.27.0"
 usage = "7.1.5"
+
+# --- keeping the machine current (~/notes/tech/keeping-machines-updated-and-secure.md) ---
+# The logic lives in ~/.local/bin/sys-outdated and sys-update; these are only the handles.
+
+[tasks."sys:outdated"]
+description = "What is behind on this machine and what is open (read-only): dnf, Flatpak, firmware, mise, uv, images, posture. `-- --pending` shows only what needs attention"
+run = "sys-outdated"
+
+[tasks."sys:update"]
+description = "Update dnf, Flatpak, mise's global tools and uv tools, then show what is still behind (asks for sudo). `-- flatpak mise` runs only those steps, `-- --firmware` adds firmware"
+run = "sys-update"
