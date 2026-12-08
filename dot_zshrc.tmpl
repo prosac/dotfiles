@@ -137,8 +137,6 @@ settitle() {
 eval "$(starship init zsh)"
 
 
-export N_PREFIX=$HOME/.n
-export PATH=$N_PREFIX/bin:$PATH
 export PATH="$PATH:$HOME/.cargo/bin:$HOME/lab/experiments/flutter/bin"
 export PATH="$PATH":"$HOME/.pub-cache/bin"
 export GOPATH="$HOME/.local/go"
@@ -192,22 +190,27 @@ if [[ -o interactive && -n "$HYPRLAND_INSTANCE_SIGNATURE" ]]; then
   add-zsh-hook precmd _term_ident_update
 fi
 
-# --- open handover docs (motd) ------------------------------------------------
-# Print what was left half-finished when a new terminal window comes up, so a
-# handover doc gets picked up instead of forgotten. Frontmatter-driven and
-# offline (see `handover --help`), so it costs a file scan, not a network call.
+# --- open work (motd) ---------------------------------------------------------
+# Print what is open when a new terminal window comes up. `gtd` (a beans
+# project in ~/gtd) where it exists, else the older `handover` docs.
 #
 # The guards are what keep it from becoming noise: SHLVL=1 skips subshells,
 # $TMUX skips every pane of an existing session, and $INSIDE_EMACS skips vterm.
-# Run `handover` by hand in any of those. `--motd` prints nothing when nothing
-# is open and swallows its own errors — this must never be why a terminal comes
-# up wrong.
+# Both print nothing when nothing is open and swallow their own errors: this
+# must never be why a terminal comes up wrong.
+if [[ -x "$HOME/gtd/bin/gtd" ]]; then
+  alias gtd="$HOME/gtd/bin/gtd"
+fi
 if [[ -o interactive && $SHLVL -eq 1 && -z "$TMUX" && -z "$INSIDE_EMACS" ]]; then
-  "$HOME/.local/bin/handover" --motd
+  if [[ -x "$HOME/gtd/bin/gtd" ]]; then
+    "$HOME/gtd/bin/gtd" motd
+  elif [[ -x "$HOME/.local/bin/handover" ]]; then
+    "$HOME/.local/bin/handover" --motd
+  fi
 fi
 
-# --- handover: no history expansion inside its arguments ---------------------
-# Handover notes cite MRs GitLab-style (`grafana !12`), and in zsh `!12` inside
+# --- gtd, handover: no history expansion inside their arguments -------------
+# Their notes cite MRs GitLab-style (`grafana !12`), and in zsh `!12` inside
 # double quotes is history entry 12. A copied `handover done … --note "…"` once
 # came out as the first commands this machine ever ran. Turning `banghist` off
 # in the widget is too late (zsh decides when the line starts), so this
@@ -216,7 +219,7 @@ fi
 # typed by hand is still expanded on the space, where you see it happen.
 _handover_bang_guard() {
   emulate -L zsh
-  if [[ $BUFFER == handover(|[[:space:]]*) ]]; then
+  if [[ $BUFFER == (gtd|handover)(|[[:space:]]*) ]]; then
     local out= c q= esc=
     for c in ${(s::)BUFFER}; do
       if [[ -n $esc ]]; then esc=; out+=$c; continue; fi

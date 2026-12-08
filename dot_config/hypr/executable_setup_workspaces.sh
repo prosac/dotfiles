@@ -20,22 +20,23 @@ if [[ -z "$HYPRLAND_WORKSPACES_INITIALIZED" ]]; then
     export HYPRLAND_WORKSPACES_INITIALIZED=1
 fi
 
-if hyprctl monitors -j | jq -e '.[] | select(.name == "HDMI-A-1")' >/dev/null; then
-    # Docked: primary workspaces (Web, Code, the three Terms) on the big screen,
-    # auxiliary workspaces on the laptop.
-    declare -A WS_MONITOR=(
-        [1]=HDMI-A-1 [2]=HDMI-A-1 [3]=HDMI-A-1 [4]=HDMI-A-1 [5]=HDMI-A-1
-        [6]=eDP-1    [7]=eDP-1    [8]=eDP-1    [9]=eDP-1    [10]=eDP-1
-    )
-    LOG_MSG="HDMI-A-1 detected. ws1-5 on HDMI-A-1, ws6-10 on eDP-1."
-else
-    # Undocked — everything on the laptop screen.
-    declare -A WS_MONITOR=(
-        [1]=eDP-1 [2]=eDP-1 [3]=eDP-1 [4]=eDP-1 [5]=eDP-1
-        [6]=eDP-1 [7]=eDP-1 [8]=eDP-1 [9]=eDP-1 [10]=eDP-1
-    )
-    LOG_MSG="HDMI-A-1 not detected. All workspaces assigned to eDP-1."
-fi
+# Any external monitor counts, whatever its connector (HDMI-A-1 at home, DP-n
+# behind the office docks). With several, the largest one takes the primary
+# workspaces. Workspaces 1..PRIMARY_LAST go there, the rest to the laptop.
+PRIMARY_LAST=6
+monitors=$(hyprctl monitors -j)
+INTERNAL=$(jq -r '[.[] | select(.name | startswith("eDP"))][0].name // empty' <<<"$monitors")
+EXTERNAL=$(jq -r '[.[] | select(.name | startswith("eDP") | not)]
+                  | sort_by(-(.width * .height / .scale))[0].name // empty' <<<"$monitors")
+# Lid closed (eDP off) leaves only the external; undocked leaves only eDP.
+INTERNAL=${INTERNAL:-$EXTERNAL}
+EXTERNAL=${EXTERNAL:-$INTERNAL}
+
+declare -A WS_MONITOR
+for ws in 1 2 3 4 5 6 7 8 9 10; do
+    if (( ws <= PRIMARY_LAST )); then WS_MONITOR[$ws]=$EXTERNAL; else WS_MONITOR[$ws]=$INTERNAL; fi
+done
+LOG_MSG="ws1-$PRIMARY_LAST on $EXTERNAL, ws$((PRIMARY_LAST + 1))-10 on $INTERNAL."
 
 # 1) Set rules. default:true on ws1, persistent:true on the always-visible six
 #    so they materialize even when empty.
