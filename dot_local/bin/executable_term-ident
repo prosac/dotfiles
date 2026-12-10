@@ -93,7 +93,7 @@ PALETTE = {
 GLYPHS = ("◆", "●", "▲", "■", "✦", "❖", "⬢", "◈", "✚", "▼")
 
 # Per-scheme theme background + how much accent to blend in for the bg tint.
-# `bg` must track ghostty's own theme (`theme = light:Atom One Light,dark:Doom
+# `bg` must track ghostty's own theme (`theme = light:Atom One Light Soft,dark:Doom
 # One`), since an OSC-11 background replaces it rather than tinting it.
 #
 # There is no border_darken knob any more: it existed because the light scheme
@@ -103,7 +103,7 @@ GLYPHS = ("◆", "●", "▲", "■", "✦", "❖", "⬢", "◈", "✚", "▼")
 # them again only muddied them.
 THEME = {
     "dark":  {"bg": "#282c34", "frac": 0.28},
-    "light": {"bg": "#f9f9f9", "frac": 0.20},
+    "light": {"bg": "#d9dee6", "frac": 0.20},
 }
 
 

@@ -52,7 +52,7 @@ gtk-single-instance = false
 
 # Auto-follow the GNOME color-scheme. Ghostty watches gsettings and
 # re-themes new windows; existing windows keep their current theme until reloaded.
-theme = light:Atom One Light,dark:Doom One
+theme = light:Atom One Light Soft,dark:Doom One
 
 font-family = "JetBrains Mono"
 font-size = 12
