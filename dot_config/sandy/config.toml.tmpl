@@ -62,6 +62,7 @@ scrub = [{{ range $i, $w := $outboxScrub }}{{ if $i }}, {{ end }}{{ $w | quote }
 kind  = "beans"                   # a draft bean in sandy's repo
 path  = {{ printf "%s/sandy" $reposRoot | quote }}
 scrub = true                      # private repo: refused while a scrub word is in it
+agent = "sandy"                   # a host session running `sandy outbox listen sandy` gets it instead
 
 [outbox.destinations.notes]
 kind = "directory"                # <id>-<slug>.md, 0600
