@@ -89,6 +89,12 @@ packages:
   # pin, hyprland and the whole stack -- stops upgrading, ending in a quiet
   # "Nothing to do". Hit on 2026-11-08 going to Hyprland 0.57.1.
   #
+  # terra.excludepkgs=1password,1password-cli: these come from 1Password's own
+  # repo only. Terra repackages them with a higher release (1.fc45 vs 1), so dnf
+  # prefers its build, which installs to /usr/share/1password; the 1Password SDK
+  # looks for its library in /opt/1Password and reports "desktop application not
+  # found". Hit on 2026-12-22. elephant-1password is not matched and stays.
+  #
   # copr:...:lionheartp:Hyprland.includepkgs=...: that COPR builds a great deal
   # more than Hyprland, and without a pin a weak dependency can pull an
   # arbitrary package out of it in preference to Fedora's or Terra's build. The
@@ -105,7 +111,7 @@ packages:
   # resolves the repoid to concrete repos at write time, so it must run AFTER
   # the COPRs are enabled (the template already orders it that way).
   repoOverridesF43Plus:
-    - terra.excludepkgs=quickshell*,glaze-devel
+    - terra.excludepkgs=quickshell*,glaze-devel,1password,1password-cli
     - "copr:copr.fedorainfracloud.org:lionheartp:Hyprland.includepkgs=hypr*,aquamarine,aquamarine-devel,xdg-desktop-portal-hyprland,waypaper,glaze-devel"
 
   # dnf packages installed on every Fedora.
