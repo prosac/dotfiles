@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Mount 1Password Environments as local .env files, by path instead of through the app's file dialog.
+
+Usage:
+  op-env-mount <environment name>=<path> ...
+
+`op` and the 1Password SDK cannot create mounts; the desktop app's own MCP server can. It needs
+Settings → Developer → MCP on (while it is off the server claims the app is not running), and the
+app asks to approve each run. No secret value is read.
+
+A path that exists is never overwritten, and a name matching no or several Environments is an
+error. Exit 0 when every path is mounted, else 1. Removing a mount is only possible in the app.
+Stdlib only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import select
+import stat
+import subprocess
+import sys
+import time
+
+SERVER = "/opt/1Password/1password-mcp"
+APPROVAL_SECONDS = 60
+
+
+class MountError(Exception):
+    pass
+
+
+def parse_targets(args: list[str]) -> dict[str, str]:
+    targets = {}
+    for arg in args:
+        name, sep, path = arg.partition("=")
+        if not (name and sep and path):
+            raise MountError(f"expected <environment name>=<path>, got: {arg}")
+        if name in targets:
+            raise MountError(f"{name} is given twice")
+        targets[name] = os.path.abspath(os.path.expanduser(path))
+    return targets
+
+
+def environment_id(name: str, environments: list[dict]) -> str:
+    ids = [e["environmentId"] for e in environments if e.get("name") == name]
+    if not ids:
+        raise MountError("no such Environment, or it is not shared with you")
+    if len(ids) > 1:
+        raise MountError(f"{len(ids)} Environments have this name; rename or remove one")
+    return ids[0]
+
+
+def is_fifo(path: str) -> bool:
+    return os.path.lexists(path) and stat.S_ISFIFO(os.lstat(path).st_mode)
+
+
+def find_list(value: object, key: str) -> list[dict]:
+    """The dicts carrying `key`, wherever the server nests them."""
+    if isinstance(value, dict):
+        return [value] if key in value else [d for v in value.values() for d in find_list(v, key)]
+    if isinstance(value, list):
+        return [d for v in value for d in find_list(v, key)]
+    return []
+
+
+class Server:
+    def __init__(self) -> None:
+        try:
+            self.process = subprocess.Popen(
+                [SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            raise MountError(f"cannot start {SERVER}: {exc}") from exc
+        self.buffer = b""
+        self.last_id = 0
+
+    def send(self, message: dict) -> None:
+        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def request(self, method: str, params: dict, seconds: float = 15) -> dict:
+        self.last_id += 1
+        self.send({"id": self.last_id, "method": method, "params": params})
+        deadline = time.monotonic() + seconds
+        while True:
+            while b"\n" in self.buffer:
+                line, self.buffer = self.buffer.split(b"\n", 1)
+                message = json.loads(line)
+                if message.get("id") == self.last_id:
+                    if "error" in message:
+                        raise MountError(message["error"].get("message", "unknown error"))
+                    return message["result"]
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self.process.stdout], [], [], left)[0]:
+                raise MountError(f"no answer to {params.get('name', method)} within {seconds:.0f} s")
+            chunk = os.read(self.process.stdout.fileno(), 65536)
+            if not chunk:
+                raise MountError("the 1Password MCP server closed the connection")
+            self.buffer += chunk
+
+    def start(self) -> None:
+        self.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                    "clientInfo": {"name": "op-env-mount", "version": "1"}})
+        self.send({"method": "notifications/initialized"})
+
+    def tool(self, name: str, arguments: dict, seconds: float = 15) -> object:
+        result = self.request("tools/call", {"name": name, "arguments": arguments}, seconds)
+        text = "".join(c.get("text", "") for c in result.get("content", []))
+        if result.get("isError"):
+            raise MountError(f"{name}: {text}")
+        if result.get("structuredContent"):
+            return result["structuredContent"]
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text
+
+
+def account_id(answer: object) -> str:
+    for key in ("accountId", "account_id"):
+        if found := find_list(answer, key):
+            return found[0][key]
+    raise MountError("1Password returned no account")
+
+
+def mount(server: Server, account: str, environments: list[dict], name: str, path: str) -> str:
+    environment = environment_id(name, environments)
+    ids = {"accountId": account, "environmentId": environment}
+    listed = find_list(server.tool("list_local_env_files", ids), "mountPath")
+    if any(f["mountPath"] == path for f in listed):
+        if is_fifo(path):
+            return "already mounted"
+        raise MountError("listed in 1Password but not mounted; enable it in the app")
+    if os.path.lexists(path):
+        raise MountError("the path exists and is not this Environment's mount; left alone")
+    if not os.path.isdir(os.path.dirname(path)):
+        raise MountError("its directory does not exist")
+    server.tool("create_local_env_file", {**ids, "environmentName": name, "mountPath": path})
+    deadline = time.monotonic() + 5
+    while not is_fifo(path):
+        if time.monotonic() > deadline:
+            raise MountError("1Password reported success, but the path is not a pipe")
+        time.sleep(0.2)
+    return "mounted"
+
+
+def main(args: list[str]) -> int:
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if args else 2
+    server = None
+    try:
+        targets = parse_targets(args)
+        server = Server()
+        server.start()
+        print("approve the prompt in 1Password …", file=sys.stderr)
+        account = account_id(server.tool("authenticate", {}, APPROVAL_SECONDS))
+        environments = find_list(server.tool("list_environments", {"accountId": account}), "environmentId")
+        failed = False
+        for name, path in targets.items():
+            try:
+                print(f"{name}: {mount(server, account, environments, name, path)}: {path}")
+            except MountError as exc:
+                failed = True
+                print(f"{name}: {exc}: {path}", file=sys.stderr)
+        return int(failed)
+    except MountError as exc:
+        hint = " (or Settings → Developer → MCP is off)" if "not running" in str(exc) else ""
+        print(f"op-env-mount: {exc}{hint}", file=sys.stderr)
+        return 1
+    finally:
+        if server:
+            server.process.kill()
+            server.process.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
