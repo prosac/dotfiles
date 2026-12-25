@@ -725,5 +725,6 @@ if dms_session then
     if exists("dms/layout.lua")      then require("dms.layout")      end
     if exists("dms/cursor.lua")      then require("dms.cursor")      end
     if exists("dms/windowrules.lua") then require("dms.windowrules") end
+    if exists("dms/input.lua")       then require("dms.input")       end
     if exists("dms/binds-user.lua")  then require("dms.binds-user")  end
 end
