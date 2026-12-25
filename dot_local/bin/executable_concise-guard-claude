@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 MIN_LINES = 3
-CONCISE_NAMES = {"cvh-workflows:concise", "concise"}
+CONCISE_NAMES = {"cvh-workflows:concise", "craft:concise", "concise"}
 DOC_EXT = (".md", ".mdx", ".rst", ".adoc")
 SKIP_PATH = re.compile(
     r"(^|/)(node_modules|vendor|\.repos)/|\.lock$|(^|/)(package-lock\.json|pnpm-lock\.yaml|go\.sum)$"
