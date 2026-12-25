@@ -44,9 +44,12 @@ keep secrets off disk, and either one can sign git commits through its SSH agent
 - **1Password** gets the most: `.gitconfig` turns signing on by default, and the
   credential helpers for container registries, `glab` and npm all read from it,
   as do the mail credentials.
-- **Bitwarden** (the flatpak) gets the `bw` CLI and its SSH agent. Signing is
-  turned on per machine in `~/.config/git/local.gitconfig`, and logins keep using
-  the FIDO2 key. The 1Password-only helpers above are not wired up for it.
+- **Bitwarden** (the flatpak) gets the `bw` CLI and its SSH agent. sandy reads
+  secrets through `rbw`, which needs a one-time setup per machine:
+  `rbw config set email <address>`, `rbw config set pinentry pinentry-gnome3`,
+  `rbw login`. Signing is turned on per machine in
+  `~/.config/git/local.gitconfig`, and logins keep using the FIDO2 key. The
+  1Password-only helpers above are not wired up for it.
 - **`none`** skips all of it.
 
 ### B. Existing machine — look before you overwrite

@@ -247,6 +247,12 @@ packages:
     - w3m
     - jq
 
+  # Installed only when `passwordManager` is `bitwarden`: sandy reads secrets
+  # through rbw, which asks for the master password with pinentry-gnome3.
+  dnfBitwarden:
+    - rbw
+    - pinentry-gnome3
+
   # Fedora 43+ only — installed straight from the walker COPR.
   # elephant-<provider> packages are added by the install script from
   # `elephantProviders` above.
