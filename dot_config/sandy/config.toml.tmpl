@@ -64,6 +64,10 @@ path  = {{ printf "%s/sandy" $reposRoot | quote }}
 scrub = true                      # private repo: refused while a scrub word is in it
 agent = "sandy"                   # a host session running `sandy outbox listen sandy` gets it instead
 
+[outbox.destinations.gtd]
+kind = "beans"                    # an inbox item
+path = "~/gtd"
+
 [outbox.destinations.notes]
 kind = "directory"                # <id>-<slug>.md, 0600
 path = "~/notes/outbox"
