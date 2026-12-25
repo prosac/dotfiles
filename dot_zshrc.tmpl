@@ -192,18 +192,18 @@ fi
 
 # --- open work (motd) ---------------------------------------------------------
 # Print what is open when a new terminal window comes up. `gtd` (a beans
-# project in ~/gtd) where it exists, else the older `handover` docs.
+# project in ~/gtd, tool in ~/repos/gtd) where it exists, else the older `handover` docs.
 #
 # The guards are what keep it from becoming noise: SHLVL=1 skips subshells,
 # $TMUX skips every pane of an existing session, and $INSIDE_EMACS skips vterm.
 # Both print nothing when nothing is open and swallow their own errors: this
 # must never be why a terminal comes up wrong.
-if [[ -x "$HOME/gtd/bin/gtd" ]]; then
-  alias gtd="$HOME/gtd/bin/gtd"
+if [[ -x "$HOME/repos/gtd/bin/gtd" ]]; then
+  alias gtd="$HOME/repos/gtd/bin/gtd"
 fi
 if [[ -o interactive && $SHLVL -eq 1 && -z "$TMUX" && -z "$INSIDE_EMACS" ]]; then
-  if [[ -x "$HOME/gtd/bin/gtd" ]]; then
-    "$HOME/gtd/bin/gtd" motd
+  if [[ -x "$HOME/repos/gtd/bin/gtd" ]]; then
+    "$HOME/repos/gtd/bin/gtd" motd
   elif [[ -x "$HOME/.local/bin/handover" ]]; then
     "$HOME/.local/bin/handover" --motd
   fi
