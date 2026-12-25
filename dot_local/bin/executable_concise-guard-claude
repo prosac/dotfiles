@@ -2,7 +2,7 @@
 """PreToolUse hook (Bash): deny `git commit` of untrimmed comments.
 
 Fires when the diff adds >= MIN_LINES comment lines (every non-blank line in doc files)
-and the transcript shows no `cvh-workflows:concise` run after the last Edit/Write that
+and the transcript shows no CONCISE_NAMES agent or skill run after the last Edit/Write that
 added comments to a committed file.
 
 Blind spot: Bash writes (heredoc, sed) aren't seen as edits, so an earlier run clears them.
@@ -19,7 +19,7 @@ MIN_LINES = 3
 CONCISE_NAMES = {"cvh-workflows:concise", "craft:concise", "concise"}
 DOC_EXT = (".md", ".mdx", ".rst", ".adoc")
 SKIP_PATH = re.compile(
-    r"(^|/)(node_modules|vendor|\.repos)/|\.lock$|(^|/)(package-lock\.json|pnpm-lock\.yaml|go\.sum)$"
+    r"(^|/)(node_modules|vendor|\.repos|\.beans)/|\.lock$|(^|/)(package-lock\.json|pnpm-lock\.yaml|go\.sum)$"
 )
 COMMENT = re.compile(r"""^(#(?!!)|//|/\*|\*|--\s|;+\s|\"\"\"|'''|<!--|\{\{-?\s*/\*)""")
 TRAILING = re.compile(r"\s(#|//)\s+\w")
@@ -132,9 +132,10 @@ def main() -> int:
         return 0
     worst = ", ".join(f"{p} ({n})" for p, n in sorted(files.items(), key=lambda x: -x[1]) if n)
     reason = (
-        f"This commit adds {total} comment/doc lines ({worst}) that cvh-workflows:concise has not "
-        "trimmed since they were last edited. Run the `cvh-workflows:concise` skill on the pending "
-        "diff now (if the changes are already committed elsewhere, give it the file paths), "
+        f"This commit adds {total} comment/doc lines ({worst}) that no concise agent has "
+        "trimmed since they were last edited. Run `craft:concise` (or `cvh-workflows:concise`, "
+        "whichever is installed) on the pending diff now (if the changes are already committed "
+        "elsewhere, give it the file paths), "
         "re-stage its edits, then retry the commit. Only if the user explicitly said not to trim "
         "these, prefix the command with CONCISE_SKIP=1."
     )
