@@ -90,6 +90,64 @@ class FwupdDevices(unittest.TestCase):
         self.assertEqual(tool.fwupd_devices("No updates available"), [])
 
 
+class FlatpakPending(unittest.TestCase):
+    INSTALLED = (
+        "ai.storyteller.pdfcraft/x86_64/stable\tartcraft-oci\t6ab40c5f0420\tuser,alt-id=96e4b258c635,current\n"
+        "io.github.anil_e.Codd/x86_64/stable\tflathub\t01b0a4d0b6b0\tsystem,current\n"
+    )
+
+    def test_an_oci_app_at_the_offered_digest_is_not_pending(self):
+        out = "app/ai.storyteller.pdfcraft/x86_64/stable\tartcraft-oci\t96e4b258c635\n"
+        self.assertEqual(tool.flatpak_pending(out, self.INSTALLED), [])
+
+    def test_a_new_build_is_pending_on_either_kind_of_remote(self):
+        out = (
+            "app/ai.storyteller.pdfcraft/x86_64/stable\tartcraft-oci\taaaaaaaaaaaa\n"
+            "app/io.github.anil_e.Codd/x86_64/stable\tflathub\tbbbbbbbbbbbb\n"
+        )
+        self.assertEqual(
+            tool.flatpak_pending(out, self.INSTALLED), ["ai.storyteller.pdfcraft", "io.github.anil_e.Codd"]
+        )
+
+    def test_a_ref_missing_from_the_installed_list_is_still_reported(self):
+        out = "runtime/org.example.Platform/x86_64/1\tflathub\tcccccccccccc\n"
+        self.assertEqual(tool.flatpak_pending(out, self.INSTALLED), ["org.example.Platform"])
+
+    def test_nothing_offered(self):
+        self.assertEqual(tool.flatpak_pending("", self.INSTALLED), [])
+
+
+class FlatpakFileInstalls(unittest.TestCase):
+    CONFIG = """[core]
+repo_version=1
+mode=bare-user-only
+
+[remote "flathub"]
+url=https://dl.flathub.org/repo/
+xa.title=Flathub
+
+[remote "example-origin"]
+url=https://example.org/repo/
+xa.main-ref=app/org.example.FromARef/x86_64/stable
+
+[remote "photocraft-origin"]
+url=
+xa.title=photocraft-0.24.5-linux-x86_64.flatpak
+xa.noenumerate=true
+gpg-verify=false
+xa.main-ref=app/ai.storyteller.photocraft/x86_64/stable
+"""
+
+    def test_only_a_remote_without_a_url_is_reported(self):
+        self.assertEqual(tool.flatpak_file_installs(self.CONFIG), ["ai.storyteller.photocraft"])
+
+    def test_a_remote_without_a_main_ref_is_reported_by_its_name(self):
+        self.assertEqual(tool.flatpak_file_installs('[remote "x-origin"]\nurl=\n'), ['remote "x-origin"'])
+
+    def test_no_remotes(self):
+        self.assertEqual(tool.flatpak_file_installs("[core]\nrepo_version=1\n"), [])
+
+
 class ImageAges(unittest.TestCase):
     NOW = 1_800_000_000
 

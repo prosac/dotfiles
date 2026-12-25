@@ -15,6 +15,7 @@ A channel whose tool is missing is reported as `skipped`, never as up to date. S
 from __future__ import annotations
 
 import argparse
+import configparser
 import json
 import os
 import re
@@ -28,6 +29,10 @@ from pathlib import Path
 OK, PENDING, WARN, SKIPPED = "ok", "pending", "warn", "skipped"
 MARK = {OK: "✓", PENDING: "●", WARN: "⚠", SKIPPED: "–"}
 IMAGE_AGE_DAYS = 30
+FLATPAK_REPO_CONFIGS = (
+    Path("/var/lib/flatpak/repo/config"),
+    Path.home() / ".local/share/flatpak/repo/config",
+)
 
 
 @dataclass
@@ -109,6 +114,42 @@ def fwupd_devices(stdout: str) -> list[str]:
     ]
 
 
+def flatpak_pending(updates: str, installed: str) -> list[str]:
+    """App ids whose offered build is not the installed one.
+
+    `updates`: `remote-ls --updates` as ref, origin, commit. `installed`: `flatpak list` as ref,
+    origin, active, options. An OCI remote offers the image digest as commit, which the installed app
+    carries as `alt-id`, so `remote-ls --updates` always lists such apps.
+    """
+    builds: dict[tuple[str, str], set[str]] = {}
+    for line in installed.splitlines():
+        ref, origin, active, options = (line.split("\t") + [""] * 4)[:4]
+        alt = [o.removeprefix("alt-id=") for o in options.split(",") if o.startswith("alt-id=")]
+        builds.setdefault((ref, origin), set()).update([active, *alt])
+    pending = []
+    for line in updates.splitlines():
+        ref, origin, commit = (line.split("\t") + [""] * 3)[:3]
+        ref = ref.removeprefix("app/").removeprefix("runtime/")
+        if ref and commit not in builds.get((ref, origin), set()):
+            pending.append(ref.split("/")[0])
+    return pending
+
+
+def flatpak_file_installs(repo_config: str) -> list[str]:
+    """App ids installed from a `.flatpak` file, read from an installation's repo config.
+
+    Their remote has an empty URL, so `remote-ls --updates` never names them. A `.flatpakref`
+    install's `-origin` remote has a URL.
+    """
+    config = configparser.ConfigParser(interpolation=None, strict=False)
+    config.read_string(repo_config)
+    return sorted(
+        remote.get("xa.main-ref", name).removeprefix("app/").split("/")[0]
+        for name, remote in config.items()
+        if name.startswith('remote "') and remote.get("url") == ""
+    )
+
+
 def image_ages(podman_images_json: str, now: float) -> tuple[int, int]:
     """(images, images built more than IMAGE_AGE_DAYS ago), each image id once.
 
@@ -152,13 +193,32 @@ def dnf() -> Section:
 
 
 def flatpak() -> Section:
-    result = run("flatpak", "remote-ls", "--updates", "--columns=application")
-    if result is None:
+    updates = run("flatpak", "remote-ls", "--updates", "--columns=ref,origin,commit")
+    installed = run("flatpak", "list", "--columns=ref,origin,active,options")
+    if updates is None or installed is None:
         return skipped("flatpak", "flatpak")
-    apps = [line for line in result.stdout.split() if line]
+    apps = flatpak_pending(updates.stdout, installed.stdout)
     if apps:
         return Section("flatpak", PENDING, f"{len(apps)} ref(s)", apps[:15], "flatpak update")
     return Section("flatpak", OK, "nothing pending")
+
+
+def flatpak_files() -> Section:
+    name = "flatpak (from a file)"
+    if shutil.which("flatpak") is None:
+        return skipped(name, "flatpak")
+    apps = []
+    for config in FLATPAK_REPO_CONFIGS:
+        try:
+            apps += flatpak_file_installs(config.read_text())
+        except FileNotFoundError:
+            continue
+        except (OSError, configparser.Error) as error:
+            return Section(name, SKIPPED, f"cannot read {config}: {error}")
+    if apps:
+        return Section(name, WARN, f"{len(apps)} app(s) that never update", apps,
+                       "reinstall from a remote, see ~/notes/tech/flatpak-abandoned-apps-and-dead-remotes.md")
+    return Section(name, OK, "every app has a remote")
 
 
 def firmware() -> Section:
@@ -260,7 +320,7 @@ def posture() -> Section:
     return Section("posture", OK, "SELinux enforcing, no open ranges, nothing listening beyond loopback")
 
 
-CHANNELS = (kernel, dnf, flatpak, firmware, mise_global, mise_stale, uv_tools, images, hand_installed, posture)
+CHANNELS = (kernel, dnf, flatpak, flatpak_files, firmware, mise_global, mise_stale, uv_tools, images, hand_installed, posture)
 
 
 def render(sections: list[Section]) -> str:
