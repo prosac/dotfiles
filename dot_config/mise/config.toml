@@ -781,6 +781,17 @@ pnpm = "12.15.0"
 starship = "1.27.0"
 stripe = "latest"
 usage = "7.1.5"
+"npm:typescript-language-server" = "latest"
+"npm:typescript" = "6"
+"npm:@vue/language-server" = "latest"
+"npm:dockerfile-language-server-nodejs" = "latest"
+"npm:@openai/codex" = "latest"
+"npm:@google/gemini-cli" = "latest"
+"npm:eslint" = "latest"
+"npm:prettier" = "latest"
+
+[settings.self_update]
+auto = true
 
 # --- keeping the machine current (~/notes/tech/keeping-machines-updated-and-secure.md) ---
 # The logic lives in ~/.local/bin/sys-outdated and sys-update; these are only the handles.
