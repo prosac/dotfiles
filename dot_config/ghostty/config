@@ -55,7 +55,7 @@ gtk-single-instance = false
 theme = light:Atom One Light Soft,dark:Doom One
 
 font-family = "JetBrains Mono"
-font-size = 12
+font-size = 16
 # background-opacity = 0.9
 cursor-style = block
 shell-integration = none

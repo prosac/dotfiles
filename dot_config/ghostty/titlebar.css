@@ -17,6 +17,6 @@ headerbar button {
   -gtk-icon-size: 0;
 }
 headerbar .title {
-  font-size: 9pt;
+  font-size: 12pt;
   font-weight: normal;
 }
