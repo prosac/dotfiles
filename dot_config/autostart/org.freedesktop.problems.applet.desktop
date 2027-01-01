@@ -1,0 +1,4 @@
+# Hides abrt's crash-report applet from XDG autostart (uwsm starts it outside
+# GNOME too). abrt's own services are disabled; the applet alone only pops up.
+[Desktop Entry]
+Hidden=true
